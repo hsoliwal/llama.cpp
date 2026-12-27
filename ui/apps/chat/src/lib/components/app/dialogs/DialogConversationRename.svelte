@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { Pencil } from '@lucide/svelte';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { Input } from '#lib/components/ui/input/index.ts';
+	import * as AlertDialog from '@ggml-org/llama-ui/ui/alert-dialog';
+	import { Button } from '@ggml-org/llama-ui/ui/button';
+	import { Input } from '@ggml-org/llama-ui/ui/input';
 
 	interface Props {
 		open: boolean;
@@ -53,16 +52,13 @@
 <AlertDialog.Root bind:open onOpenChange={handleOpenChange}>
 	<AlertDialog.Content>
 		<AlertDialog.Header>
-			<AlertDialog.Title class="flex items-center gap-2">
-				<Pencil class="h-5 w-5" />
-				Rename conversation
-			</AlertDialog.Title>
+			<AlertDialog.Title>Rename conversation</AlertDialog.Title>
 
 			<AlertDialog.Description>Choose a new title for this conversation.</AlertDialog.Description>
 		</AlertDialog.Header>
 
 		<form class="space-y-2 pt-2 pb-4" onsubmit={handleSubmit}>
-			<label class="text-sm font-medium text-muted-foreground" for="conversation-rename-input">
+			<label class="text-label text-muted-foreground" for="conversation-rename-input">
 				Conversation title
 			</label>
 

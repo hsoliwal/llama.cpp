@@ -6,6 +6,7 @@
 		ChatAttachmentsPreviewThumbnailStrip
 	} from '#lib/components/app/index.ts';
 	import { UI_DATA_ATTRS } from '#lib/constants/index.ts';
+	import { extensions, findAttachmentRenderer } from '#lib/extensions/index.ts';
 	import { modelsStore } from '#lib/stores/index.ts';
 	import {
 		createBase64DataUrl,
@@ -14,8 +15,6 @@
 		getLanguageFromFilename,
 		isAudioFile,
 		isImageFile,
-		isMcpPrompt,
-		isMcpResource,
 		isPdfFile,
 		isTextFile,
 		isVideoFile
@@ -51,9 +50,11 @@
 		uploadedFiles = []
 	}: Props = $props();
 
+	// items an extension draws are shown by that extension, not here
+	let attachmentRenderers = $derived(extensions.contributions('attachmentRenderers'));
 	let allItems = $derived(
 		getAttachmentDisplayItems({ attachments, uploadedFiles })
-			.filter((item) => !isMcpPrompt(item) && !isMcpResource(item))
+			.filter((item) => !findAttachmentRenderer(attachmentRenderers, item))
 			.map(
 				(item): PreviewItem => ({
 					...item,
@@ -189,7 +190,7 @@
 	<div class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
 		<ChatAttachmentsPreviewNavButtons onNext={next} onPrev={prev} show={allItems.length > 1} />
 
-		<div class="flex h-full w-full flex-col items-center justify-start overflow-auto py-4">
+		<div class="flex size-full flex-col items-center justify-start overflow-auto py-4">
 			{#if currentItem}
 				<ChatAttachmentsPreviewFileInfo {displayName} {fileSize} />
 

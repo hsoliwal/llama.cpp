@@ -1,8 +1,8 @@
 <script lang="ts">
-	import ModelDownloadProgressBar from '../../ModelDownloadProgressBar.svelte';
 	import ModelDraftSubline from '../../ModelDraftSubline.svelte';
 	import ModelId from '../../ModelId.svelte';
 	import ModelOrgAvatar from '../../ModelOrgAvatar.svelte';
+	import { ModelDownloadProgressBar } from '@ggml-org/llama-ui/models';
 	import { Pause, Play, X } from '@lucide/svelte';
 	import { ActionIcon } from '#lib/components/app/index.ts';
 	import { HF_MMPROJ_FILENAME_TOKEN, MODEL_ID } from '#lib/constants/index.ts';
@@ -12,7 +12,7 @@
 	import type { ModelsDiscoverSizeRange } from '#lib/stores/models-discover/index.svelte.ts';
 	import type { HfModelInfo, HfModelSiblingRef } from '#lib/types/huggingface.js';
 	import type {
-		ModelDownloadProgress,
+		ModelDownloadFilesProgress,
 		ModelModalities,
 		ModelSidecarBadge
 	} from '#lib/types/models.js';
@@ -48,7 +48,7 @@
 		download?: {
 			isPaused: boolean;
 			/** Live while the download runs, frozen while it is paused. */
-			progress: ModelDownloadProgress | null;
+			progress: ModelDownloadFilesProgress | null;
 			repoWithTag: string;
 			/** Ask the list to confirm cancelling; the list owns the single dialog. */
 			onRequestCancel?: (repoWithTag: string) => void;
@@ -202,7 +202,7 @@
 		     its place on hover, the way the table's status column does -->
 			<span class="flex shrink-0 items-center gap-0.5 pr-2.5">
 				<span
-					class="text-xs text-muted-foreground tabular-nums group-hover:hidden [@media(pointer:coarse)]:hidden"
+					class="text-caption text-muted-foreground tabular-nums group-hover:hidden [@media(pointer:coarse)]:hidden"
 				>
 					{percent !== null ? `${percent}%` : state.isPaused ? 'Paused' : 'Downloading'}
 				</span>
@@ -210,7 +210,7 @@
 				<span class="hidden items-center gap-0.5 group-hover:flex [@media(pointer:coarse)]:flex">
 					<ActionIcon
 						icon={state.isPaused ? Play : Pause}
-						iconSize="h-4 w-4"
+						iconSize="size-icon-md"
 						onclick={() => void modelsStore.status.toggleDownload(state.repoWithTag)}
 						stopPropagationOnClick
 						tooltip={state.isPaused ? 'Resume downloading' : 'Pause downloading'}
@@ -220,7 +220,7 @@
 					<ActionIcon
 						class="text-muted-foreground hover:text-destructive"
 						icon={X}
-						iconSize="h-4 w-4"
+						iconSize="size-icon-md"
 						onclick={() => state.onRequestCancel?.(state.repoWithTag)}
 						stopPropagationOnClick
 						tooltip="Cancel downloading"

@@ -13,6 +13,7 @@
 <script lang="ts">
 	import '#lib/styles/katex-custom.scss';
 	import MarkdownSurface from '../MarkdownContent/MarkdownSurface.svelte';
+	import { autoCloseCodeFence } from './markdown-code-fence';
 	import {
 		markdownLivePreview,
 		type MarkdownLivePreviewOptions,
@@ -40,9 +41,6 @@
 	import { keymap, placeholder as placeholderExt } from '@codemirror/view';
 	import { tags } from '@lezer/highlight';
 	import { DialogCodePreview, DialogMermaidPreview } from '#lib/components/app/index.ts';
-	import { ColorMode } from '#lib/enums/index.ts';
-	import { loadHighlightTheme } from '#lib/utils/index.ts';
-	import { mode } from 'mode-watcher';
 	import { onDestroy, onMount, untrack } from 'svelte';
 
 	interface Props {
@@ -87,9 +85,9 @@
 		{ fontSize: '0.875rem', fontWeight: '600', tag: tags.heading6 },
 		{ fontWeight: '600', tag: tags.strong },
 		{ fontStyle: 'italic', tag: tags.emphasis },
-		{ color: 'var(--muted-foreground)', fontStyle: 'italic', tag: tags.quote },
+		{ color: 'var(--fg-muted)', fontStyle: 'italic', tag: tags.quote },
 		{ opacity: '0.7', tag: tags.strikethrough, textDecoration: 'line-through' },
-		{ fontFamily: 'var(--font-mono)', fontSize: '0.875rem', tag: tags.monospace }
+		{ fontFamily: 'var(--font-mono)', tag: tags.monospace }
 	]);
 
 	// The markdown language alone: markdown() would also bring the html, css and
@@ -166,6 +164,8 @@
 					),
 					keymap.of([...markdownKeymap, ...defaultKeymap, ...historyKeymap]),
 					markdownSupport,
+					// the third backtick of a fence opens a code block that is already closed
+					autoCloseCodeFence(),
 					previewCompartment.of(previewExtension()),
 					editableCompartment.of(EditorView.editable.of(!disabled)),
 					EditorView.lineWrapping,
@@ -262,10 +262,6 @@
 		() => reconfigure(previewCompartment, previewExtension())
 	);
 
-	$effect(() => {
-		loadHighlightTheme(mode.current === ColorMode.DARK);
-	});
-
 	/** The editor's content element, once mounted (e.g. to follow its height). */
 	export function getContentDOM(): HTMLElement | undefined {
 		return view?.contentDOM;
@@ -349,7 +345,7 @@
 
 	div :global(.cm-content) {
 		padding: 0;
-		caret-color: var(--foreground);
+		caret-color: var(--fg-default);
 	}
 
 	div :global(.cm-line) {
@@ -357,8 +353,9 @@
 	}
 
 	div :global(.cm-placeholder) {
-		color: var(--muted-foreground);
-		text-shadow: none;
+		user-select: none;
+		color: var(--fg-muted);
+		text-shadow: var(--text-shadow-engraved);
 	}
 
 	/* The markdown img styles must not reach the editor's invisible caret helpers */
@@ -389,26 +386,25 @@
 	div :global(.cm-md-raw-code) {
 		padding-inline: 1rem;
 		font-family: var(--font-mono);
-		font-size: 0.875rem;
-		background: var(--code-background);
-		border-inline: 1px solid color-mix(in oklch, var(--border) 30%, transparent);
+		background: var(--surface-code);
+		border-inline: 1px solid color-mix(in oklch, var(--line-default) 30%, transparent);
 	}
 
 	div :global(.cm-md-raw-code-first) {
 		padding-top: 0.75rem;
-		border-top: 1px solid color-mix(in oklch, var(--border) 30%, transparent);
+		border-top: 1px solid color-mix(in oklch, var(--line-default) 30%, transparent);
 		border-radius: 0.75rem 0.75rem 0 0;
 	}
 
 	div :global(.cm-md-raw-code-last) {
 		padding-bottom: 0.75rem;
-		border-bottom: 1px solid color-mix(in oklch, var(--border) 30%, transparent);
+		border-bottom: 1px solid color-mix(in oklch, var(--line-default) 30%, transparent);
 		border-radius: 0 0 0.75rem 0.75rem;
 	}
 
 	/* A link reference definition renders to nothing, so it stays raw and muted */
 	div :global(.cm-md-raw-definition) {
-		color: var(--muted-foreground);
+		color: var(--fg-muted);
 		font-size: 0.875rem;
 	}
 </style>

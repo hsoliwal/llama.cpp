@@ -5,9 +5,20 @@
  * localStorage with Svelte 5 runes. Applies the admin's server ui_settings
  * as defaults on first visit; sampling parameters sync with the server via
  * ParameterSyncService.
+ *
+ * Where llama-server keeps them, the settings also live in ~/.config/llama/ui.json, so every
+ * browser that opens it starts with the same ones: the file is read when the app starts and
+ * whenever its window gets focus, and written shortly after a setting changes. It holds the
+ * settings that differ from their defaults, never the API key, the MCP servers or a setting
+ * whose default depends on the browser.
  */
 
-import { SETTING_CONFIG_DEFAULT, SETTINGS_KEYS } from '#lib/constants/index.ts';
+import {
+	API_STORAGE_SETTINGS,
+	SETTING_CONFIG_DEFAULT,
+	SETTINGS_FILE_DEBOUNCE_MS,
+	SETTINGS_KEYS
+} from '#lib/constants/index.ts';
 import { ColorMode } from '#lib/enums/index.ts';
 import { ParameterSyncService } from '#lib/services/parameter-sync.service.ts';
 import { SettingsService } from '#lib/services/settings.service.ts';
@@ -16,18 +27,48 @@ import { deviceStore } from '#lib/stores/device.svelte.ts';
 import { serverStore } from '#lib/stores/llama-server.svelte.ts';
 import type { SettingsExportType } from '#lib/types/index.ts';
 import {
-	configToParameterRecord,
+	apiFetch,
 	getConfigValue,
 	normalizeFloatingPoint,
+	parseMcpServerSettings,
 	setConfigValue
 } from '#lib/utils/index.ts';
 import { browser } from '$app/env';
 import { setMode } from 'mode-watcher';
 
+/** What llama-server answers about ui.json: `settings` is null until the file exists */
+interface SettingsFile {
+	path?: string;
+	settings?: Record<string, unknown> | null;
+	writable: boolean;
+}
+
+/**
+ * The settings that stay in each browser: the API key and the MCP servers' headers are secrets,
+ * and loadConfig() picks the default of the other two for the browser it runs in
+ */
+const BROWSER_KEYS: readonly string[] = [
+	SETTINGS_KEYS.API_KEY,
+	SETTINGS_KEYS.ENABLE_MCP,
+	SETTINGS_KEYS.MCP_SERVERS,
+	SETTINGS_KEYS.SEND_ON_ENTER
+];
+/** The settings ui.json holds */
+const FILE_KEYS = Object.keys(SETTING_CONFIG_DEFAULT).filter((key) => !BROWSER_KEYS.includes(key));
+
 class SettingsStore {
 	config = $state<SettingsConfigType>({ ...SETTING_CONFIG_DEFAULT });
+	/** Where llama-server keeps the settings, null where they live in this browser only */
+	filePath = $state<string | null>(null);
 	isInitialized = $state(false);
 	userOverrides = $state<Set<string>>(new Set());
+
+	/** ui.json as last read or written: the settings this build doesn't know stay in it */
+	private fileSettings: Record<string, unknown> = {};
+	private fileTimer: ReturnType<typeof setTimeout> | undefined;
+	private fileWrites = 0;
+	/** The settings ui.json holds came from it, so the server's ui_settings defaults leave them alone */
+	private isFileApplied = false;
 
 	// True until a config exists in localStorage; gates the one-time
 	// application of server ui_settings defaults for new users.
@@ -63,17 +104,13 @@ class SettingsStore {
 		return false;
 	}
 
-	canSyncParameter(key: string): boolean {
-		return ParameterSyncService.canSyncParameter(key);
+	/** A change made here is still on its way to ui.json */
+	private get isWritingFile(): boolean {
+		return this.fileTimer !== undefined || this.fileWrites > 0;
 	}
 
-	/**
-	 * Clear all user overrides (for debugging)
-	 */
-	clearAllUserOverrides(): void {
-		this.userOverrides.clear();
-		this.saveConfig();
-		console.log('Cleared all user overrides');
+	canSyncParameter(key: string): boolean {
+		return ParameterSyncService.canSyncParameter(key);
 	}
 
 	/**
@@ -140,36 +177,12 @@ class SettingsStore {
 	}
 
 	/**
-	 * Get the entire configuration object
-	 * @returns The complete configuration object
-	 */
-	getAllConfig(): SettingsConfigType {
-		return { ...this.config };
-	}
-
-	/**
 	 * Get a specific configuration value
 	 * @param key - The configuration key to get
 	 * @returns The configuration value
 	 */
 	getConfig<K extends keyof SettingsConfigType>(key: K): SettingsConfigType[K] {
 		return this.config[key];
-	}
-
-	/**
-	 * Get diff between current settings and server defaults
-	 */
-	getParameterDiff() {
-		const serverDefaults = this.getServerDefaults();
-
-		if (Object.keys(serverDefaults).length === 0) return {};
-
-		const configAsRecord = configToParameterRecord(
-			this.config,
-			ParameterSyncService.getSyncableParameterKeys()
-		);
-
-		return ParameterSyncService.createParameterDiff(configAsRecord, serverDefaults);
 	}
 
 	/**
@@ -208,8 +221,6 @@ class SettingsStore {
 		// Restore user overrides (derived state — may be stale if server defaults differ)
 		this.userOverrides = new Set(data.userOverrides ?? []);
 
-		this.enforceDiscoverCoupling();
-
 		// Persist to localStorage
 		this.saveConfig();
 
@@ -229,7 +240,6 @@ class SettingsStore {
 		try {
 			this.loadConfig();
 			this.migrateLegacyTheme();
-			this.enforceDiscoverCoupling();
 			// Apply the persisted theme from config on initial load
 			setMode(this.config[SETTINGS_KEYS.THEME] as ColorMode);
 			this.isInitialized = true;
@@ -239,21 +249,11 @@ class SettingsStore {
 	}
 
 	/**
-	 * Reset all settings to defaults.
-	 */
-	resetAll() {
-		this.resetConfig();
-
-		this.resetTheme();
-	}
-
-	/**
 	 * Reset configuration to defaults
 	 */
 	resetConfig() {
 		this.config = { ...SETTING_CONFIG_DEFAULT };
 
-		this.enforceDiscoverCoupling();
 		this.saveConfig();
 	}
 
@@ -286,6 +286,28 @@ class SettingsStore {
 		this.updateConfig(SETTINGS_KEYS.THEME, SETTING_CONFIG_DEFAULT[SETTINGS_KEYS.THEME]);
 
 		setMode(SETTING_CONFIG_DEFAULT[SETTINGS_KEYS.THEME] as ColorMode);
+	}
+
+	/**
+	 * Read llama-server's ui.json, where it keeps one, and keep the settings in step with it from
+	 * then on. The first time, the file starts with this browser's settings. Call it again once an
+	 * API key is accepted: without one, llama-server doesn't answer.
+	 */
+	async syncWithFile(): Promise<void> {
+		if (!browser || this.filePath !== null) return;
+
+		const file = await this.fetchFile();
+
+		if (!file?.writable || !file.path || this.filePath !== null) return;
+
+		this.filePath = file.path;
+		window.addEventListener('focus', () => void this.pullFile());
+
+		if (file.settings) {
+			this.applyFileSettings(file.settings);
+		} else {
+			await this.writeFile();
+		}
 	}
 
 	/**
@@ -328,6 +350,8 @@ class SettingsStore {
 
 			for (const [key, value] of Object.entries(uiSettings)) {
 				if (value === undefined || this.userOverrides.has(key)) continue;
+
+				if (this.isFileApplied && FILE_KEYS.includes(key)) continue;
 
 				if (getConfigValue(this.config, key) !== getConfigValue(SETTING_CONFIG_DEFAULT, key)) {
 					continue;
@@ -374,6 +398,14 @@ class SettingsStore {
 	}
 
 	/**
+	 *
+	 *
+	 * Import / Export
+	 *
+	 *
+	 */
+
+	/**
 	 * Update multiple configuration settings at once
 	 * @param updates - Object containing the configuration updates
 	 */
@@ -403,14 +435,6 @@ class SettingsStore {
 	}
 
 	/**
-	 *
-	 *
-	 * Import / Export
-	 *
-	 *
-	 */
-
-	/**
 	 * Update the theme setting.
 	 * @param newTheme - The new theme value
 	 */
@@ -421,16 +445,42 @@ class SettingsStore {
 	}
 
 	/**
-	 * Discover needs the hub metadata reads, so a checked Discover Models keeps
-	 * the hub setting on; call wherever stored or reset state may disagree.
+	 *
+	 *
+	 * Utilities (private helpers)
+	 *
+	 *
 	 */
-	private enforceDiscoverCoupling(): void {
-		if (
-			this.config[SETTINGS_KEYS.ENABLE_DISCOVER_MODELS] &&
-			!this.config[SETTINGS_KEYS.USE_HUGGING_FACE_HUB]
-		) {
-			setConfigValue(this.config, SETTINGS_KEYS.USE_HUGGING_FACE_HUB, true);
-			this.saveConfig();
+
+	/** The file's settings in place of this browser's: a key the file doesn't hold is at its default */
+	private applyFileSettings(settings: Record<string, unknown>) {
+		this.fileSettings = settings;
+		this.isFileApplied = true;
+
+		for (const key of FILE_KEYS) {
+			const inFile = key in settings;
+
+			setConfigValue(
+				this.config,
+				key,
+				inFile ? settings[key] : getConfigValue(SETTING_CONFIG_DEFAULT, key)
+			);
+
+			if (ParameterSyncService.canSyncParameter(key)) {
+				if (inFile) this.userOverrides.add(key);
+				else this.userOverrides.delete(key);
+			}
+		}
+
+		setMode(this.config[SETTINGS_KEYS.THEME] as ColorMode);
+		SettingsService.saveConfig(this.config, Array.from(this.userOverrides));
+	}
+
+	private async fetchFile(): Promise<SettingsFile | null> {
+		try {
+			return await apiFetch<SettingsFile>(API_STORAGE_SETTINGS);
+		} catch {
+			return null;
 		}
 	}
 
@@ -472,14 +522,6 @@ class SettingsStore {
 	}
 
 	/**
-	 *
-	 *
-	 * Utilities (private helpers)
-	 *
-	 *
-	 */
-
-	/**
 	 * Helper method to get server defaults with null safety
 	 * Centralizes the pattern of getting and extracting server defaults
 	 */
@@ -517,6 +559,15 @@ class SettingsStore {
 			}
 		}
 
+		// MCP is on by default for someone who already added a server, from before it had
+		// its setting, so their servers keep working
+		if (
+			!(SETTINGS_KEYS.ENABLE_MCP in savedVal) &&
+			parseMcpServerSettings(savedVal[SETTINGS_KEYS.MCP_SERVERS]).length > 0
+		) {
+			this.config[SETTINGS_KEYS.ENABLE_MCP] = true;
+		}
+
 		// Load user overrides
 		this.userOverrides = new Set(savedOverrides);
 	}
@@ -539,13 +590,67 @@ class SettingsStore {
 		}
 	}
 
+	/** What another browser saved, unless a change made here is still on its way up */
+	private async pullFile() {
+		if (this.isWritingFile) return;
+
+		const file = await this.fetchFile();
+
+		if (
+			file?.settings &&
+			!this.isWritingFile &&
+			JSON.stringify(file.settings) !== JSON.stringify(this.fileSettings)
+		) {
+			this.applyFileSettings(file.settings);
+		}
+	}
+
 	/**
-	 * Save the current configuration to localStorage via the persistence service.
+	 * Save the current configuration to localStorage via the persistence service,
+	 * and to llama-server's ui.json shortly after, where it keeps one.
 	 */
 	private saveConfig() {
 		if (!browser) return;
 
 		SettingsService.saveConfig(this.config, Array.from(this.userOverrides));
+
+		if (this.filePath === null) return;
+
+		clearTimeout(this.fileTimer);
+		this.fileTimer = setTimeout(() => {
+			this.fileTimer = undefined;
+			void this.writeFile();
+		}, SETTINGS_FILE_DEBOUNCE_MS);
+	}
+
+	private async writeFile() {
+		const settings = { ...this.fileSettings };
+
+		for (const key of FILE_KEYS) {
+			const value = getConfigValue(this.config, key);
+
+			if (value === undefined || value === getConfigValue(SETTING_CONFIG_DEFAULT, key)) {
+				delete settings[key];
+			} else {
+				settings[key] = value;
+			}
+		}
+
+		this.fileWrites++;
+
+		try {
+			const file = await apiFetch<SettingsFile>(API_STORAGE_SETTINGS, {
+				body: JSON.stringify(settings),
+				method: 'POST'
+			});
+
+			this.fileSettings = file.settings ?? settings;
+		} catch (error) {
+			// llama-server is away: the next change writes the file again
+			console.warn('[settings] ui.json was not written:', error);
+		} finally {
+			this.fileWrites--;
+		}
 	}
 }
 
