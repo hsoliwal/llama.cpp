@@ -182,6 +182,8 @@ static vk_buffer ggml_vk_create_buffer(vk_device& device, size_t size, const std
         throw vk::OutOfDeviceMemoryError("No suitable memory type found");
     }
 
+    buf->device = device;
+    buf->size = size;
     buf->ptr = nullptr;
 
     if (import_ptr) {
@@ -193,9 +195,6 @@ static vk_buffer ggml_vk_create_buffer(vk_device& device, size_t size, const std
     }
 
     device->device.bindBufferMemory(buf->buffer, buf->device_memory, 0);
-
-    buf->device = device;
-    buf->size = size;
 
     if (device->buffer_device_address) {
         const vk::BufferDeviceAddressInfo addressInfo(buf->buffer);
@@ -223,6 +222,11 @@ vk_buffer ggml_vk_create_buffer_device(vk_device& device, size_t size) {
         if (device->prefer_host_memory) {
             buf = ggml_vk_create_buffer(device, size, {vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
                                                        vk::MemoryPropertyFlagBits::eDeviceLocal});
+#ifdef _WIN32
+        } else if (device->uma && device->vendor_id == VK_VENDOR_ID_NVIDIA) {
+            // On RTX Spark, the first compatible fallback is GPU-only system memory.
+            buf = ggml_vk_create_buffer(device, size, {vk::MemoryPropertyFlagBits::eDeviceLocal, {}});
+#endif
         } else if (device->uma) {
             // On UMA, prefer host-visible memory so direct tensor borrowing works.
             // If unavailable, fall back to device-local memory.
@@ -777,7 +781,9 @@ void ggml_vk_buffer_copy(vk_buffer& dst, size_t dst_offset, vk_buffer& src, size
         ggml_vk_submit_sync(src->device, subctx);
     } else {
         VK_LOG_DEBUG("ggml_vk_buffer_copy(MULTI_DEVICE, " << size << ")");
-        // Copy device to device
+        // Keep the shared staging buffer valid until the destination consumes it.
+        // Lock both devices together for copies in opposite directions.
+        std::scoped_lock guard(src->device->mutex, dst->device->mutex);
         ggml_vk_ensure_sync_staging_buffer(src->device, size);
 
         // Copy to src staging buffer
@@ -809,9 +815,25 @@ void ggml_vk_buffer_memset(vk_buffer& dst, size_t offset, uint32_t c, size_t siz
         return;
     }
 
+    // vkCmdFillBuffer requires a 4-byte aligned offset and size, so write the unaligned ends from the matching bytes of c
+    const size_t end           = offset + size;
+    const size_t begin_aligned = std::min(GGML_PAD(offset, 4), end);
+    const size_t end_aligned   = std::max(end - end % 4, begin_aligned);
+
+    const uint8_t * c_bytes = (const uint8_t *) &c;
+    if (begin_aligned > offset) {
+        ggml_vk_buffer_write(dst, offset, c_bytes + offset % 4, begin_aligned - offset);
+    }
+    if (end > end_aligned) {
+        ggml_vk_buffer_write(dst, end_aligned, c_bytes, end - end_aligned);
+    }
+    if (end_aligned == begin_aligned) {
+        return;
+    }
+
     std::lock_guard<std::recursive_mutex> guard(dst->device->mutex);
     vk_context subctx = ggml_vk_begin_sync_ctx(dst->device, dst->device->transfer_queue->cmd_pool);
-    subctx->s->buffer->buf.fillBuffer(dst->buffer, offset, size, c);
+    subctx->s->buffer->buf.fillBuffer(dst->buffer, begin_aligned, end_aligned - begin_aligned, c);
     ggml_vk_submit_sync(dst->device, subctx);
 }
 

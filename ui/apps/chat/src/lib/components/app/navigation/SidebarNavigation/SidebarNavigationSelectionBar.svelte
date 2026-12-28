@@ -1,7 +1,11 @@
 <script lang="ts">
-	import { Download, Pin, PinOff, Trash2, X } from '@lucide/svelte';
-	import { ActionIcon, DialogConfirmation } from '#lib/components/app/index.ts';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
+	import { Checkbox } from '@ggml-org/llama-ui/ui/checkbox';
+	import { Archive, Download, Pin, PinOff, Trash2, X } from '@lucide/svelte';
+	import {
+		ActionIcon,
+		DialogConfirmation,
+		DialogConversationArchive
+	} from '#lib/components/app/index.ts';
 	import { TooltipSide } from '#lib/enums/index.ts';
 
 	interface Props {
@@ -13,6 +17,7 @@
 		someSelectedPinned: boolean;
 		pinStateIsMixed: boolean;
 		onSelectAllToggle: () => void;
+		onBulkArchive: () => void;
 		onBulkPinToggle: () => void;
 		onBulkExport: () => void;
 		onBulkDelete: () => void;
@@ -22,6 +27,7 @@
 	let {
 		allVisibleSelected,
 		class: className = '',
+		onBulkArchive,
 		onBulkDelete,
 		onBulkExport,
 		onBulkPinToggle,
@@ -35,9 +41,15 @@
 	}: Props = $props();
 
 	let showDeleteDialog = $state(false);
+	let showArchiveDialog = $state(false);
 
 	function handleDeleteClick() {
 		showDeleteDialog = true;
+	}
+
+	// filing a selection away takes it out of the sidebar, so it asks first
+	function handleArchiveClick() {
+		showArchiveDialog = true;
 	}
 
 	function handleDeleteConfirm() {
@@ -68,11 +80,13 @@
 	);
 
 	const pinDisabled = $derived(!hasSelection || pinStateIsMixed);
+
+	const archiveTooltip = $derived(selectedCount > 1 ? 'Archive all' : 'Archive');
 </script>
 
 <div
 	aria-label="Bulk actions for selected conversations"
-	class="flex items-center gap-1.5 rounded-xl border border-border/50 bg-background/50 px-2 py-1.5 shadow-sm backdrop-blur-xl {className}"
+	class="flex items-center gap-1.5 rounded-xl bg-background/50 px-2 py-1.5 elevated-surface backdrop-blur-xl {className}"
 	role="toolbar"
 >
 	<label class="flex min-w-0 cursor-pointer items-center gap-2">
@@ -83,7 +97,7 @@
 			onCheckedChange={onSelectAllToggle}
 		/>
 
-		<span class="truncate text-xs font-medium text-muted-foreground">
+		<span class="truncate text-label-sm text-muted-foreground">
 			{selectedCount} / {visibleCount} selected
 		</span>
 	</label>
@@ -91,12 +105,12 @@
 	<div class="ml-auto flex items-center gap-0.75">
 		<ActionIcon
 			ariaLabel={pinTooltip}
-			class="h-7 w-7 rounded-md bg-transparent backdrop-blur-none hover:bg-accent! {pinDisabled
+			class="size-7 rounded-md bg-transparent backdrop-blur-none hover:bg-accent! {pinDisabled
 				? 'cursor-not-allowed'
 				: ''} {!pinDisabled ? 'opacity-100' : 'opacity-40'}"
 			disabled={pinDisabled}
 			icon={someSelectedPinned ? PinOff : Pin}
-			iconSize="h-3.5 w-3.5"
+			iconSize="size-icon-sm"
 			onclick={onBulkPinToggle}
 			size="sm"
 			tooltip={pinTooltip}
@@ -104,13 +118,27 @@
 		/>
 
 		<ActionIcon
+			ariaLabel={archiveTooltip}
+			class="size-7 rounded-md bg-transparent backdrop-blur-none hover:bg-accent! {hasSelection
+				? 'opacity-100'
+				: 'opacity-40'}"
+			disabled={!hasSelection}
+			icon={Archive}
+			iconSize="size-icon-sm"
+			onclick={handleArchiveClick}
+			size="sm"
+			tooltip={archiveTooltip}
+			tooltipSide={TooltipSide.TOP}
+		/>
+
+		<ActionIcon
 			ariaLabel="Export selected"
-			class="h-7 w-7 rounded-md bg-transparent backdrop-blur-none hover:bg-accent! {hasSelection
+			class="size-7 rounded-md bg-transparent backdrop-blur-none hover:bg-accent! {hasSelection
 				? 'opacity-100'
 				: 'opacity-40'}"
 			disabled={!hasSelection}
 			icon={Download}
-			iconSize="h-3.5 w-3.5"
+			iconSize="size-icon-sm"
 			onclick={onBulkExport}
 			size="sm"
 			tooltip={hasSelection ? 'Export' : 'Export'}
@@ -119,25 +147,25 @@
 
 		<ActionIcon
 			ariaLabel="Delete selected"
-			class="h-7 w-7 rounded-md bg-transparent backdrop-blur-none hover:bg-destructive/10! dark:hover:bg-destructive/20! disabled:hover:bg-transparent {hasSelection
+			class="size-7 rounded-md bg-transparent backdrop-blur-none hover:bg-destructive/10! dark:hover:bg-destructive/20! disabled:hover:bg-transparent {hasSelection
 				? 'opacity-100'
 				: 'opacity-40'}"
 			disabled={!hasSelection}
 			icon={Trash2}
-			iconSize="h-3.5 w-3.5 text-destructive"
+			iconSize="size-icon-sm text-destructive"
 			onclick={handleDeleteClick}
 			size="sm"
 			tooltip="Delete selected"
 			tooltipSide={TooltipSide.TOP}
 		/>
 
-		<div aria-hidden="true" class="mx-1 h-4 w-px bg-border"></div>
+		<div aria-hidden="true" class="mx-1 h-4 w-px bg-divider"></div>
 
 		<ActionIcon
 			ariaLabel="Exit bulk selection mode"
-			class="h-7 w-7 rounded-md bg-transparent backdrop-blur-none hover:bg-accent!"
+			class="size-7 rounded-md bg-transparent backdrop-blur-none hover:bg-accent!"
 			icon={X}
-			iconSize="h-3.5 w-3.5"
+			iconSize="size-icon-sm"
 			onclick={onClose}
 			size="sm"
 			tooltip="Exit bulk selection mode"
@@ -145,6 +173,15 @@
 		/>
 	</div>
 </div>
+
+<DialogConversationArchive
+	bind:open={showArchiveDialog}
+	onCancel={() => (showArchiveDialog = false)}
+	onConfirm={() => {
+		showArchiveDialog = false;
+		onBulkArchive();
+	}}
+/>
 
 <DialogConfirmation
 	bind:open={showDeleteDialog}
@@ -155,7 +192,6 @@
 		: 's'} and {selectedCount === 1
 		? 'its'
 		: 'their'} messages will be permanently removed, including any forks."
-	icon={Trash2}
 	onCancel={handleDeleteCancel}
 	onConfirm={handleDeleteConfirm}
 	title="Delete {selectedCount} conversation{selectedCount === 1 ? '' : 's'}"

@@ -1,21 +1,26 @@
 <script lang="ts">
 	import ModelLoadHighlight from '../ModelLoadHighlight.svelte';
-	import { ChevronDown, Loader2 } from '@lucide/svelte';
+	import { buttonVariants } from '@ggml-org/llama-ui/ui/button';
+	import * as Tooltip from '@ggml-org/llama-ui/ui/tooltip';
+	import { Loader2 } from '@lucide/svelte';
 	import {
+		ChatFormActionReasoning,
 		ModelId,
-		ModelsSelectorDrawer,
 		ModelsSelectorDropdown,
-		ModelsSelectorList,
-		ModelsSelectorOption,
-		ModelsSelectorTriggerIcon
+		ModelsSelectorSheet
 	} from '#lib/components/app/index.ts';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
 	import {
+		CHAT_FORM_CONTROL_TEXT_CLASS,
+		CHAT_FORM_KEY_SURFACE_CLASS,
 		DROPDOWN_MENU_CONTENT_SEARCH_SELECTOR,
 		MODEL_ICON,
+		MODEL_TRIGGER_CLEAR_CLASS,
+		MODEL_TRIGGER_CONTENT_CLASS,
+		MODEL_TRIGGER_PADDING_CLASS,
+		MODELS_SHEET_QUICK_COUNT,
 		SETTINGS_KEYS
 	} from '#lib/constants/index.ts';
-	import { KeyboardKey, ServerModelStatus } from '#lib/enums/index.ts';
+	import { KeyboardKey, ModelNameStyle, ServerModelStatus } from '#lib/enums/index.ts';
 	import { useChatFormModel } from '#lib/hooks/use-chat-form-model.svelte.ts';
 	import { useModelsSelector } from '#lib/hooks/use-models-selector.svelte.ts';
 	import {
@@ -23,9 +28,10 @@
 		modelsStore,
 		serverStore,
 		settingsStore,
-		uiStore
+		uiStore,
+		voiceStore
 	} from '#lib/stores/index.ts';
-	import { type ModelItem, modelLoadFraction } from '#lib/utils/index.ts';
+	import { isDefaultOrgModel, modelLoadFraction, pickQuickModels } from '#lib/utils/index.ts';
 	import { untrack } from 'svelte';
 
 	interface Props {
@@ -34,6 +40,10 @@
 		disabled?: boolean;
 		forceForegroundText?: boolean;
 		onModelChange?: (modelId: string, modelName: string) => Promise<boolean> | boolean | void;
+		/** The chat's reasoning effort beside the selector. */
+		showReasoning?: boolean;
+		/** The trigger's look: clear under the chat form, a secondary button beside a message. */
+		triggerVariant?: 'ghost' | 'secondary';
 		useGlobalSelection?: boolean;
 	}
 
@@ -42,21 +52,55 @@
 		disabled = false,
 		forceForegroundText = false,
 		onModelChange,
+		showReasoning = false,
+		triggerVariant = 'ghost',
 		useGlobalSelection = false
 	}: Props = $props();
 
 	// a phone opens the picker in a drawer, a desktop keeps the anchored dropdown
 	let isMobile = $derived(deviceStore.isMobile);
 
-	// one setting for every model id in the selector: the trigger and the rows. A phone, where
-	// the selector is narrow, drops it too unless its own setting keeps it
-	let showOrgName = $derived(
-		(settingsStore.config[SETTINGS_KEYS.SHOW_MODEL_ORG_NAME] ?? true) &&
-			(!isMobile || settingsStore.config[SETTINGS_KEYS.SHOW_MODEL_ORG_NAME_ON_MOBILE] === true)
+	// clear means no fill and no blur at rest, so it shows the colour behind it; in a phone's chat
+	// form the trigger is a key like the + beside it
+	const triggerClass = $derived(
+		buttonVariants({
+			class: [
+				CHAT_FORM_CONTROL_TEXT_CLASS,
+				MODEL_TRIGGER_PADDING_CLASS,
+				triggerVariant !== 'ghost'
+					? undefined
+					: isMobile
+						? CHAT_FORM_KEY_SURFACE_CLASS
+						: MODEL_TRIGGER_CLEAR_CLASS
+			],
+			size: 'xs',
+			variant: triggerVariant
+		})
 	);
+
+	// detailed names carry the organization everywhere in the selector: the trigger, the dropdown's
+	// rows and the sheet's; raw names already have it
+	let isDetailed = $derived(
+		settingsStore.config[SETTINGS_KEYS.MODEL_NAME_STYLE] === ModelNameStyle.DETAILED
+	);
+	let showOrgName = $derived(isDetailed);
 	let isOffline = $derived(!!serverStore.error);
 
+	// the button carries the model's name alone unless names are detailed: then quantization and
+	// draft badges as a pair too, the list keeps them regardless
+	let showTriggerBadges = $derived(isDetailed);
+
+	/** A phone's trigger: a finger's size, and the body text a phone reads. */
+	const MODEL_TRIGGER_PHONE_CLASS = $derived([
+		'relative max-md:gap-1.5 max-md:text-body-sm',
+		// as a key of the chat form it is as tall and as round as the keys beside it
+		triggerVariant === 'ghost'
+			? 'max-md:h-9 max-md:rounded-full max-md:px-3.5'
+			: 'max-md:h-8 max-md:px-2.25'
+	]);
+
 	let isOpen = $state(false);
+	let reasoningRef = $state<ChatFormActionReasoning | undefined>(undefined);
 	let highlightedId = $state<string | null>(null);
 
 	const formModel = useChatFormModel();
@@ -83,11 +127,33 @@
 		onOpenChange: (open) => {
 			isOpen = open;
 			highlightedId = null;
+
+			if (open) reasoningRef?.close();
 		},
 		useGlobalSelection: () => useGlobalSelection
 	});
 
 	const selectedOption = $derived(ms.getDisplayOption());
+
+	// the models in reach on a phone: the chat's, the dictation's, the loaded ones, favorites,
+	// then the recently picked
+	let quickItems = $derived(
+		pickQuickModels({
+			activeId: ms.activeId,
+			dictationModel: voiceStore.dictationModel,
+			favoriteIds: modelsStore.favoriteRepoIds,
+			limit: MODELS_SHEET_QUICK_COUNT,
+			// the Loaded section takes a model's whole family, so of its items only the files that
+			// are actually running are loaded for the quick list
+			loadedIds: new Set(
+				ms.loadedItems
+					.filter((item) => modelsStore.isModelLoaded(item.option.model))
+					.map((item) => item.option.id)
+			),
+			options: ms.options.filter((option) => !modelsStore.isHidden(option.id)),
+			recentIds: modelsStore.recentModelIds
+		})
+	);
 	const triggerModel = $derived(selectedOption?.model ?? null);
 
 	let triggerStatus = $derived(
@@ -216,120 +282,63 @@
 </script>
 
 {#snippet selectorTriggerInner()}
-	<ModelsSelectorTriggerIcon
-		class="mr-0.375 size-3.5 max-md:size-4 shrink-0"
-		option={selectedOption}
-	/>
-
-	<span class="flex min-w-0 items-center gap-0.5">
+	<span class="{MODEL_TRIGGER_CONTENT_CLASS} flex min-w-0 items-center gap-0.5">
 		{#if selectedOption}
 			<ModelId
 				class="min-w-0 overflow-hidden"
-				hideOrgName={!showOrgName}
-				hideQuantization
+				draftSidecars={showTriggerBadges ? selectedOption.draftSidecars : []}
+				hideOrgName={!showOrgName || isDefaultOrgModel(selectedOption.model)}
+				hideQuantization={!showTriggerBadges}
+				hideTags
 				modelId={selectedOption.model}
+				showDraftQuant
 			/>
 		{:else}
 			<span class="min-w-0 font-medium">Select model</span>
 		{/if}
 	</span>
 
-	{#if ms.updating || ms.isLoadingModel || triggerLoading}
-		<Loader2 class="h-3 w-3.5 shrink-0 animate-spin" />
-	{:else}
-		<ChevronDown class="h-3 w-3.5 shrink-0" />
-	{/if}
+	<!-- just the model's name: the chat form shows its loading spinner where the context gauge sits -->
 
 	{#if triggerLoading}
 		<ModelLoadHighlight percent={triggerLoadPercent} />
 	{/if}
 {/snippet}
 
-{#snippet modelOption(item: ModelItem, hideOrgName: boolean)}
-	{@const { option } = item}
-	{@const isSelected = ms.activeId === option.id}
-	{@const isHighlighted = option.id === highlightedId}
-	{@const isFav = ms.isFavorite(option.model)}
-
-	<ModelsSelectorOption
-		{hideOrgName}
-		{isFav}
-		{isHighlighted}
-		{isSelected}
-		onKeyDown={(event) => {
-			if (event.key === KeyboardKey.ENTER || event.key === KeyboardKey.SPACE) {
-				event.preventDefault();
-				void handleModelKeyAction(option.id, event.altKey);
-			}
-		}}
-		onMouseEnter={() => (highlightedId = option.id)}
-		onSelect={ms.handleSelect}
-		{option}
-	/>
+{#snippet reasoningTrigger()}
+	{#if showReasoning}
+		<ChatFormActionReasoning bind:this={reasoningRef} />
+	{/if}
 {/snippet}
 
-{#snippet pickerList(listClass: string)}
-	<div class={['models-list', listClass]}>
-		{#if !ms.isCurrentModelInCache && displayModel}
-			<!-- Show unavailable model as first option (disabled) -->
-			<button
-				aria-disabled="true"
-				aria-selected="true"
-				class="flex w-full cursor-not-allowed items-center bg-red-400/10 p-2 text-left text-sm text-red-400"
-				disabled
-				role="option"
-				type="button"
-			>
-				<ModelId
-					class="flex-1"
-					hideOrgName={!showOrgName}
-					hideQuantization
-					modelId={displayModel}
-				/>
+<!-- a server still starting, before any model is known -->
+{#if serverStore.isConnecting && ms.options.length === 0}
+	<div class="flex items-center gap-2 text-caption text-muted-foreground" role="status">
+		<Loader2 class="size-icon-sm animate-spin" />
 
-				<span class="ml-2 text-xs whitespace-nowrap opacity-70">(not available)</span>
-			</button>
-		{/if}
-
-		{#if ms.isEmpty}
-			<p class="px-4 py-3 text-sm text-muted-foreground">{ms.emptyMessage}</p>
-		{/if}
-
-		<ModelsSelectorList
-			activeId={ms.activeId}
-			currentModel={displayModel}
-			favorites={ms.favoriteItems}
-			groups={ms.groupedFilteredOptions}
-			loaded={ms.loadedItems}
-			onSelect={ms.handleSelect}
-			renderOption={modelOption}
-			sectionHeaderClass="[&:not(:first-child)]:mt-2 mb-1 px-2 py-2.5 text-sm font-semibold text-foreground/80 select-none"
-			{showOrgName}
-		/>
+		Connecting...
 	</div>
-{/snippet}
-
-{#if ms.loading && ms.options.length === 0 && ms.isMultiModel}
-	<div class="flex items-center gap-2 text-xs text-muted-foreground">
-		<Loader2 class="h-3.5 w-3.5 animate-spin" />
+{:else if ms.loading && ms.options.length === 0 && ms.isMultiModel}
+	<div class="flex items-center gap-2 text-caption text-muted-foreground">
+		<Loader2 class="size-icon-sm animate-spin" />
 
 		Loading models...
 	</div>
 {:else if ms.options.length === 0 && ms.isMultiModel}
 	{#if displayModel}
 		<span
-			class="inline-flex items-center gap-1.5 rounded-sm bg-muted-foreground/10 px-1.5 py-1 text-xs text-muted-foreground"
+			class="inline-flex items-center gap-1.5 rounded-sm bg-muted-foreground/10 px-1.5 py-1 text-caption text-muted-foreground"
 			style="max-width: min(calc(100cqw - 10rem), 48rem)"
 		>
-			<MODEL_ICON class="h-3.5 w-3.5 shrink-0" />
+			<MODEL_ICON class="size-icon-sm shrink-0" />
 		</span>
 	{:else}
-		<span class="text-xs text-muted-foreground">No models yet.</span>
+		<span class="text-caption text-muted-foreground">No models yet.</span>
 	{/if}
 {:else if ms.isMultiModel}
 	{#if isMobile}
 		<button
-			class="relative inline-grid cursor-pointer grid-cols-[1fr_auto_1fr] items-center gap-1 rounded-sm bg-background px-1.5 py-1 text-xs shadow-sm transition hover:bg-muted-foreground/20 max-md:gap-1.5 max-md:h-7 max-md:px-2.25 max-md:py-1 max-md:text-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-muted-foreground/15 dark:text-secondary-foreground"
+			class={[triggerClass, MODEL_TRIGGER_PHONE_CLASS]}
 			disabled={disabled || ms.updating}
 			onclick={() => ms.handleOpenChange(true)}
 			style="max-width: min(calc(100vw-4rem), 32rem)"
@@ -338,17 +347,26 @@
 			{@render selectorTriggerInner()}
 		</button>
 
-		<ModelsSelectorDrawer
+		{@render reasoningTrigger()}
+
+		<ModelsSelectorSheet
 			bind:open={isOpen}
+			activeId={ms.activeId}
 			emptyMessage={ms.emptyMessage}
+			favoriteItems={ms.favoriteItems}
+			groups={ms.groupedFilteredOptions}
+			hideOrgName={!showOrgName}
+			{highlightedId}
 			isEmpty={ms.isEmpty && ms.isCurrentModelInCache}
+			loadedItems={ms.loadedItems}
 			onOpenChange={ms.handleOpenChange}
 			onSearchChange={(v) => ms.setSearchTerm(v)}
 			onSearchKeyDown={handleSearchKeyDown}
+			onSelect={ms.handleSelect}
+			{quickItems}
 			searchTerm={ms.searchTerm}
-		>
-			{@render pickerList('px-2.5')}
-		</ModelsSelectorDrawer>
+			unavailableModel={ms.isCurrentModelInCache ? null : displayModel}
+		/>
 	{:else}
 		<ModelsSelectorDropdown
 			bind:open={isOpen}
@@ -360,13 +378,17 @@
 			onModelKeyAction={(id, unload) => void handleModelKeyAction(id, unload)}
 			onSearchKeyDown={handleSearchKeyDown}
 			{showOrgName}
+			{showTriggerBadges}
+			{triggerVariant}
 		/>
+
+		{@render reasoningTrigger()}
 	{/if}
 {:else if isMobile}
 	<!-- a phone has no manager: the single model still gets the drawer, so its
 	     load control, actions and information stay reachable -->
 	<button
-		class="relative inline-grid cursor-pointer grid-cols-[1fr_auto_1fr] items-center gap-1 rounded-sm bg-background px-1.5 py-1 text-xs shadow-sm transition hover:bg-muted-foreground/20 max-md:gap-1.5 max-md:h-7 max-md:px-2.25 max-md:py-1 max-md:text-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-muted-foreground/15 dark:text-secondary-foreground"
+		class={[triggerClass, MODEL_TRIGGER_PHONE_CLASS]}
 		disabled={disabled || ms.updating}
 		onclick={() => ms.handleOpenChange(true)}
 		style="max-width: min(calc(100vw-4rem), 32rem)"
@@ -375,55 +397,70 @@
 		{@render selectorTriggerInner()}
 	</button>
 
-	<ModelsSelectorDrawer
+	{@render reasoningTrigger()}
+
+	<ModelsSelectorSheet
 		bind:open={isOpen}
+		activeId={ms.activeId}
 		emptyMessage={ms.emptyMessage}
+		favoriteItems={ms.favoriteItems}
+		groups={ms.groupedFilteredOptions}
+		hideOrgName={!showOrgName}
+		{highlightedId}
 		isEmpty={ms.isEmpty && ms.isCurrentModelInCache}
+		loadedItems={ms.loadedItems}
 		onOpenChange={ms.handleOpenChange}
 		onSearchChange={(v) => ms.setSearchTerm(v)}
 		onSearchKeyDown={handleSearchKeyDown}
+		onSelect={ms.handleSelect}
+		{quickItems}
 		searchTerm={ms.searchTerm}
-	>
-		{@render pickerList('px-2.5')}
-	</ModelsSelectorDrawer>
+		unavailableModel={ms.isCurrentModelInCache ? null : displayModel}
+	/>
 {:else}
 	<!-- a lone llama.cpp server has nothing to choose from: the trigger opens the
-	     manager instead, so the button is its own affordance -->
-	<Tooltip.Root>
+	     manager instead, so the button is its own affordance. With the manager hidden
+	     there is nothing to open, so it is only a label: no pointer, hover or focus -->
+	<!-- focus coming back from the menu after a pick shows no tooltip; a keyboard's still does -->
+	<Tooltip.Root ignoreNonKeyboardFocus>
 		<Tooltip.Trigger>
 			<!-- prevent another nested button element -->
 			{#snippet child({ props })}
 				<button
 					{...props}
 					class={[
-						`inline-flex cursor-pointer items-center gap-1.5 rounded-sm bg-background px-1.5 py-1 text-xs shadow-sm transition hover:bg-muted-foreground/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-muted-foreground/15 dark:text-secondary-foreground`,
+						triggerClass,
+						uiStore.isModelsManagerShown
+							? 'cursor-pointer hover:bg-muted-foreground/20'
+							: 'cursor-default',
 						!ms.isCurrentModelInCache
-							? 'bg-red-400/10 text-red-400! hover:bg-red-400/20 hover:text-red-400'
+							? 'bg-surface-danger text-fg-danger! hover:bg-surface-danger/80 hover:text-fg-danger'
 							: forceForegroundText
 								? 'text-foreground'
 								: 'text-foreground',
 						isOpen && 'text-foreground'
 					]}
 					disabled={disabled || ms.updating}
-					onclick={() => ms.handleOpenChange(true)}
+					onclick={uiStore.isModelsManagerShown ? () => ms.handleOpenChange(true) : undefined}
 					style="max-width: min(calc(100cqw - 6.5rem), 32rem)"
+					tabindex={uiStore.isModelsManagerShown ? undefined : -1}
 				>
-					<ModelsSelectorTriggerIcon class="mr-0.375 size-3.5 shrink-0" option={selectedOption} />
-
 					{#if selectedOption}
 						<ModelId
-							class="min-w-0 overflow-hidden"
-							hideOrgName={!showOrgName}
-							hideQuantization
+							class="{MODEL_TRIGGER_CONTENT_CLASS} min-w-0 overflow-hidden"
+							draftSidecars={showTriggerBadges ? selectedOption.draftSidecars : []}
+							hideOrgName={!showOrgName || isDefaultOrgModel(selectedOption.model)}
+							hideQuantization={!showTriggerBadges}
+							hideTags
 							modelId={selectedOption.model}
+							showDraftQuant
 						/>
-					{/if}
-
-					{#if ms.updating}
-						<Loader2 class="h-3 w-3.5 shrink-0 animate-spin" />
 					{/if}
 				</button>
 			{/snippet}
 		</Tooltip.Trigger>
 	</Tooltip.Root>
+
+	<!-- the reasoning effort has its own trigger beside the model selector -->
+	{@render reasoningTrigger()}
 {/if}

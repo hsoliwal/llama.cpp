@@ -1,7 +1,6 @@
 <script lang="ts">
+	import { Card } from '@ggml-org/llama-ui/ui/card';
 	import { ChatAttachmentsList, MarkdownContent, MentionText } from '#lib/components/app/index.ts';
-	import { Card } from '#lib/components/ui/card/index.ts';
-	import { settingsStore } from '#lib/stores/index.ts';
 	import type { DatabaseMessageExtra } from '#lib/types/database.js';
 
 	interface Props {
@@ -24,7 +23,6 @@
 
 	let isMultiline = $state(false);
 	let messageElement: HTMLElement | undefined = $state();
-	const currentConfig = settingsStore.config;
 
 	$effect(() => {
 		if (!messageElement || !content.trim()) return;
@@ -53,9 +51,10 @@
 </script>
 
 {#if attachments && attachments.length > 0}
-	<div class="mb-2 max-w-[80%]">
+	<div class="mb-2 max-w-4/5">
 		<ChatAttachmentsList
 			{attachments}
+			conversationGallery
 			imageHeight="max-h-40"
 			imageWidth="w-auto max-w-full"
 			readonly
@@ -65,11 +64,11 @@
 
 {#if content.trim()}
 	<Card
-		class="chat-message-user-bubble max-w-[80%] overflow-y-auto rounded-[1.125rem] border-none bg-primary/5 px-3.75 py-1.5 {textColorClass} backdrop-blur-md data-multiline:py-2.5 {cardBgClass}"
+		class="chat-message-user-bubble max-w-4/5 overflow-y-auto rounded-2xl matte-sheen border-none bg-(--user-bubble-background) px-3.75 py-1.5 {textColorClass} backdrop-blur-md data-multiline:py-2.5 {cardBgClass}"
 		data-multiline={isMultiline ? '' : undefined}
 		style="{maxHeightStyle} overflow-wrap: anywhere; word-break: break-word;"
 	>
-		{#if renderMarkdown && currentConfig.renderUserContentAsMarkdown}
+		{#if renderMarkdown}
 			<div bind:this={messageElement}>
 				<MarkdownContent class="markdown-user-content" {content} />
 			</div>

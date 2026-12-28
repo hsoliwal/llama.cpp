@@ -1,11 +1,11 @@
+import type {
+	ModelDownloadProgress as LlamaUiModelDownloadProgress,
+	ModelModalities
+} from '@ggml-org/llama-ui/models';
 import type { ModelSidecar } from '#lib/constants/model-id.constants.ts';
 import type { ApiModelDataEntry, ApiModelDetails, ApiModelLoadStage } from '#lib/types/api.js';
 
-export interface ModelModalities {
-	vision: boolean;
-	audio: boolean;
-	video: boolean;
-}
+export type { ModelModalities } from '@ggml-org/llama-ui/models';
 
 export interface ModelCapabilities {
 	reasoning: boolean;
@@ -44,9 +44,7 @@ export interface ModelDownloadFileProgress {
 }
 
 /** Progress of an in-flight download, summed across its files. */
-export interface ModelDownloadProgress {
-	downloadedBytes: number;
-	totalBytes: number;
+export interface ModelDownloadFilesProgress extends LlamaUiModelDownloadProgress {
 	/** Per-file progress keyed by file URL. */
 	files: Record<string, ModelDownloadFileProgress>;
 }
@@ -54,7 +52,7 @@ export interface ModelDownloadProgress {
 /** One tracked download of the status feed, in flight or paused. */
 export interface ModelDownloadEntry {
 	isPaused: boolean;
-	progress: ModelDownloadProgress | null;
+	progress: ModelDownloadFilesProgress | null;
 	repoWithTag: string;
 }
 
@@ -87,14 +85,16 @@ export interface ModalityCapabilities {
 	hasVideo: boolean;
 }
 
-/** Sidecar file a listing reports as its own model entry, paired back to its model. */
-export interface ModelSidecarFile {
-	id: string;
-	kind: ModelSidecar;
-	/** Repo the sidecar belongs to, e.g. `ggml-org/Qwen3.6-35B-A3B-GGUF`. */
-	model: string;
-	/** Parameter count the sidecar reports, e.g. `35B-A3B`. */
-	params: string | null;
-	/** Quantization of the sidecar file, e.g. `Q4_0`. */
-	quant: string | null;
+/**
+ * How one row of the model selector's list is dressed, which depends on the group it stands in: a
+ * model with its family beside it borrows the family heading's avatar and needs no org name twice,
+ * while a model standing alone wears its base org's avatar and keeps whatever the setting allows.
+ */
+export interface ModelRowDress {
+	/** The base organization's avatar, for a row no family heading stands over. */
+	baseOrgAvatar: boolean;
+	/** Leave the organization's name out of the model's id. */
+	hideOrgName: boolean;
+	/** The model's only file: the row says the model itself, there being no line above it. */
+	standalone?: boolean;
 }

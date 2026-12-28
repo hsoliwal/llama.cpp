@@ -14,27 +14,43 @@ export function colorLevelFromPercent(percent: number | null): ColorLevel {
 	return ColorLevel.OK;
 }
 
+// The gauge is a meter, not a verdict: it fills blue while the context is simply being used,
+// and only turns yellow, then red, as it runs short. A full circle is no success to celebrate.
 export function colorLevelTextClass(level: ColorLevel): string {
 	switch (level) {
 		case ColorLevel.CRITICAL:
-			return 'text-red-400';
+			return 'text-fg-danger';
 		case ColorLevel.WARNING:
-			return 'text-amber-400';
+			return 'text-fg-warning';
 		case ColorLevel.OK:
-			return 'text-muted-foreground';
+			return 'text-fg-info';
 		default:
 			return 'text-muted-foreground';
+	}
+}
+
+// The gauge's numbers, as unlike its meter as they are: a reading wears the panel's own ink, and
+// only the alarm colours as the context runs short. The bar stays blue while the window is simply
+// being used - a number does not need a colour to be read, so the colour is kept for warning.
+export function colorLevelValueTextClass(level: ColorLevel): string {
+	switch (level) {
+		case ColorLevel.CRITICAL:
+			return 'text-fg-danger';
+		case ColorLevel.WARNING:
+			return 'text-fg-warning';
+		default:
+			return 'text-foreground';
 	}
 }
 
 export function colorLevelBgClass(level: ColorLevel): string {
 	switch (level) {
 		case ColorLevel.CRITICAL:
-			return 'bg-red-500';
+			return 'bg-fill-danger';
 		case ColorLevel.WARNING:
-			return 'bg-amber-500';
+			return 'bg-fill-warning';
 		case ColorLevel.OK:
-			return 'bg-green-500';
+			return 'bg-fill-info';
 		default:
 			return 'bg-muted';
 	}
