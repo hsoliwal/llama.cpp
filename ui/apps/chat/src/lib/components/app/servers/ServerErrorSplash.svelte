@@ -1,13 +1,20 @@
 <script lang="ts">
+	import { Button } from '@ggml-org/llama-ui/ui/button';
+	import { Input } from '@ggml-org/llama-ui/ui/input';
+	import { Label } from '@ggml-org/llama-ui/ui/label';
 	import { AlertTriangle, CheckCircle, Key, RefreshCw, XCircle } from '@lucide/svelte';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { Input } from '#lib/components/ui/input/index.ts';
-	import Label from '#lib/components/ui/label/label.svelte';
-	import { HEADERS, ICON_CLASS_DEFAULT, ROUTES, SETTINGS_KEYS } from '#lib/constants/index.ts';
-	import { KeyboardKey } from '#lib/enums/index.ts';
+	import {
+		HEADERS,
+		HTTP_STATUS,
+		ICON_CLASS_DEFAULT,
+		ROUTES,
+		SETTINGS_KEYS
+	} from '#lib/constants/index.ts';
+	import { KeyboardKey, MimeTypeApplication } from '#lib/enums/index.ts';
 	import { serverStore, settingsStore } from '#lib/stores/index.ts';
-	import { withBase } from '#lib/utils/base-path.ts';
-	import { goto } from '$app/navigation';
+	import { goto } from '#lib/utils/navigation.ts';
+	import { serverUrl } from '#lib/utils/server-config.ts';
+	import { resolve } from '$app/paths';
 	import { fade, fly, scale } from 'svelte/transition';
 
 	interface Props {
@@ -31,8 +38,8 @@
 		error.toLowerCase().includes('access denied') ||
 			error.toLowerCase().includes('invalid api key') ||
 			error.toLowerCase().includes('unauthorized') ||
-			error.toLowerCase().includes('401') ||
-			error.toLowerCase().includes('403')
+			error.toLowerCase().includes(String(HTTP_STATUS.UNAUTHORIZED)) ||
+			error.toLowerCase().includes(String(HTTP_STATUS.FORBIDDEN))
 	);
 
 	let apiKeyInput = $state('');
@@ -67,26 +74,31 @@
 			settingsStore.updateConfig(SETTINGS_KEYS.API_KEY, apiKeyInput.trim());
 
 			// Test the API key by making a real request to the server
-			const response = await fetch(withBase('/props'), {
+			const response = await fetch(serverUrl('/props'), {
 				headers: {
-					'Content-Type': 'application/json',
-					[HEADERS.AUTHORIZATION]: `${HEADERS.BEARER}${apiKeyInput.trim()}`
+					[HEADERS.AUTHORIZATION]: `${HEADERS.BEARER}${apiKeyInput.trim()}`,
+					[HEADERS.CONTENT_TYPE]: MimeTypeApplication.JSON
 				}
 			});
 
 			if (response.ok) {
 				// API key is valid - User Story B
 				apiKeyState = 'success';
+				// the settings in ui.json could not be read without the key
+				void settingsStore.syncWithFile();
 
 				// Show success state briefly, then navigate to home
 				setTimeout(() => {
-					goto(ROUTES.START);
+					goto(resolve(ROUTES.START));
 				}, 1000);
 			} else {
 				// API key is invalid - User Story A
 				apiKeyState = 'error';
 
-				if (response.status === 401 || response.status === 403) {
+				if (
+					response.status === HTTP_STATUS.UNAUTHORIZED ||
+					response.status === HTTP_STATUS.FORBIDDEN
+				) {
 					apiKeyError = 'Invalid API key - please check and try again';
 				} else {
 					apiKeyError = `Authentication failed (${response.status})`;
@@ -129,14 +141,14 @@
 	<div class="w-full max-w-md px-4 text-center">
 		<div in:fade={{ duration: 300 }} class="mb-6">
 			<div
-				class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10"
+				class="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-destructive/10"
 			>
-				<AlertTriangle class="h-8 w-8 text-destructive" />
+				<AlertTriangle class="size-8 text-destructive" />
 			</div>
 
-			<h2 class="mb-2 text-xl font-semibold">Server Connection Error</h2>
+			<h2 class="mb-2 text-title">Server Connection Error</h2>
 
-			<p class="mb-4 text-sm text-muted-foreground">
+			<p class="mb-4 text-body-sm text-muted-foreground">
 				{error}
 			</p>
 		</div>
@@ -153,7 +165,7 @@
 		{#if showApiKeyInput}
 			<div in:fly={{ delay: 200, duration: 300, y: 10 }} class="mb-4 space-y-3 text-left">
 				<div class="space-y-2">
-					<Label class="text-sm font-medium" for="api-key-input">API Key</Label>
+					<Label class="text-label" for="api-key-input">API Key</Label>
 
 					<div class="relative">
 						<Input
@@ -193,13 +205,13 @@
 					</div>
 
 					{#if apiKeyError}
-						<p in:fly={{ duration: 200, y: -10 }} class="text-sm text-destructive">
+						<p in:fly={{ duration: 200, y: -10 }} class="text-body-sm text-destructive">
 							{apiKeyError}
 						</p>
 					{/if}
 
 					{#if apiKeyState === 'success'}
-						<p in:fly={{ duration: 200, y: -10 }} class="text-sm text-green-600">
+						<p in:fly={{ duration: 200, y: -10 }} class="text-body-sm text-green-600">
 							✓ API key validated successfully! Connecting...
 						</p>
 					{/if}
@@ -257,22 +269,22 @@
 
 		{#if showTroubleshooting}
 			<div in:fly={{ delay: 400, duration: 300, y: 10 }} class="mt-4 text-left">
-				<details class="text-sm">
+				<details class="text-body-sm">
 					<summary class="cursor-pointer text-muted-foreground hover:text-foreground">
 						Troubleshooting
 					</summary>
 
-					<div class="mt-2 space-y-3 text-xs text-muted-foreground">
+					<div class="mt-2 space-y-3 text-caption text-muted-foreground">
 						<div class="space-y-2">
 							<p class="mb-4 font-medium">Start the llama-server:</p>
 
-							<div class="rounded bg-muted/50 px-2 py-1 font-mono text-xs">
+							<div class="rounded bg-muted/50 px-2 py-1 font-mono text-caption">
 								<p>llama-server -hf ggml-org/gemma-3-4b-it-GGUF</p>
 							</div>
 
 							<p>or</p>
 
-							<div class="rounded bg-muted/50 px-2 py-1 font-mono text-xs">
+							<div class="rounded bg-muted/50 px-2 py-1 font-mono text-caption">
 								<p class="mt-1">llama-server -m locally-stored-model.gguf</p>
 							</div>
 						</div>

@@ -1,12 +1,11 @@
 <script lang="ts">
+	import { Button } from '@ggml-org/llama-ui/ui/button';
+	import { Card } from '@ggml-org/llama-ui/ui/card';
 	import { Check, X } from '@lucide/svelte';
 	import { ChatMessageActionIcons, MarkdownContent } from '#lib/components/app/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { Card } from '#lib/components/ui/card/index.ts';
 	import { INPUT_CLASSES } from '#lib/constants/index.ts';
 	import { getChatMessageEditContext } from '#lib/contexts/index.ts';
 	import { KeyboardKey } from '#lib/enums/index.ts';
-	import { settingsStore } from '#lib/stores/index.ts';
 	import { autoResizeTextarea, isIMEComposing } from '#lib/utils/index.ts';
 
 	interface Props {
@@ -37,7 +36,6 @@
 	let contentHeight = $state(0);
 
 	const MAX_HEIGHT = 200; // pixels
-	const currentConfig = settingsStore.config;
 
 	let showExpandButton = $derived(contentHeight > MAX_HEIGHT);
 
@@ -81,10 +79,10 @@
 	role="group"
 >
 	{#if editCtx.isEditing}
-		<div class="w-full max-w-[80%]">
+		<div class="w-full max-w-4/5">
 			<textarea
 				bind:this={textareaElement}
-				class="min-h-[60px] w-full resize-none rounded-2xl px-3 py-2 text-base md:text-sm {INPUT_CLASSES}"
+				class="min-h-15 w-full resize-none rounded-2xl px-3 py-2 text-body md:text-body-sm {INPUT_CLASSES}"
 				oninput={(e) => {
 					autoResizeTextarea(e.currentTarget);
 					editCtx.setContent(e.currentTarget.value);
@@ -97,7 +95,7 @@
 
 			<div class="mt-2 flex justify-end gap-2">
 				<Button class="h-8 px-3" onclick={editCtx.cancel} size="sm" variant="outline">
-					<X class="mr-1 h-3 w-3" />
+					<X class="mr-1 size-icon-md" />
 
 					Cancel
 				</Button>
@@ -108,7 +106,7 @@
 					onclick={editCtx.save}
 					size="sm"
 				>
-					<Check class="mr-1 h-3 w-3" />
+					<Check class="mr-1 size-icon-md" />
 
 					Save
 				</Button>
@@ -116,7 +114,7 @@
 		</div>
 	{:else}
 		{#if message.content.trim()}
-			<div class="relative max-w-[80%]">
+			<div class="relative max-w-4/5">
 				<button
 					class="group/expand block w-full text-left {!isExpanded && showExpandButton
 						? 'cursor-pointer'
@@ -125,9 +123,9 @@
 					type="button"
 				>
 					<Card
-						class="overflow-y-auto rounded-[1.125rem] !border-2 !border-dashed !border-border/50 bg-muted px-3.75 py-1.5 data-[multiline]:py-2.5"
+						class="overflow-y-auto rounded-2xl !border-2 !border-dashed !border-border/50 bg-muted px-3.75 py-1.5 data-[multiline]:py-2.5"
 						data-multiline={isMultiline ? '' : undefined}
-						style="border: 2px dashed hsl(var(--border)); max-height: var(--max-message-height); overflow-wrap: anywhere; word-break: break-word;"
+						style="border: 2px dashed hsl(var(--line-default)); max-height: var(--max-message-height); overflow-wrap: anywhere; word-break: break-word;"
 					>
 						<div
 							class="relative transition-all duration-300 {isExpanded
@@ -137,18 +135,9 @@
 								? `max-height: ${MAX_HEIGHT}px;`
 								: 'max-height: none;'}
 						>
-							{#if currentConfig.renderUserContentAsMarkdown}
-								<div bind:this={messageElement} class={isExpanded ? 'cursor-text' : ''}>
-									<MarkdownContent class="markdown-system-content" content={message.content} />
-								</div>
-							{:else}
-								<span
-									bind:this={messageElement}
-									class="text-md whitespace-pre-wrap {isExpanded ? 'cursor-text' : ''}"
-								>
-									{message.content}
-								</span>
-							{/if}
+							<div bind:this={messageElement} class={isExpanded ? 'cursor-text' : ''}>
+								<MarkdownContent class="markdown-system-content" content={message.content} />
+							</div>
 
 							{#if !isExpanded && showExpandButton}
 								<div
@@ -159,7 +148,7 @@
 									class="pointer-events-none absolute right-0 bottom-4 left-0 flex justify-center opacity-0 transition-opacity group-hover/expand:opacity-100"
 								>
 									<Button
-										class="rounded-full px-4 py-1.5 text-xs shadow-md"
+										class="rounded-full px-4 py-1.5 text-caption shadow-(--elevation-surface)"
 										size="sm"
 										variant="outline"
 									>
@@ -172,7 +161,7 @@
 						{#if isExpanded && showExpandButton}
 							<div class="mb-2 flex justify-center">
 								<Button
-									class="rounded-full px-4 py-1.5 text-xs"
+									class="rounded-full px-4 py-1.5 text-caption"
 									onclick={(e) => {
 										e.stopPropagation();
 										toggleExpand();
@@ -190,7 +179,7 @@
 		{/if}
 
 		{#if message.timestamp}
-			<div class="max-w-[80%]">
+			<div class="max-w-4/5">
 				<ChatMessageActionIcons actionsPosition="right" justify="end" />
 			</div>
 		{/if}

@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { AlertTriangle, TimerOff } from '@lucide/svelte';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
+	import * as AlertDialog from '@ggml-org/llama-ui/ui/alert-dialog';
 	import { ErrorDialogType } from '#lib/enums/index.ts';
 
 	interface Props {
@@ -20,7 +19,6 @@
 			? 'The request did not receive a response from the server before timing out.'
 			: 'The server responded with an error message. Review the details below.'
 	);
-	const iconClass = $derived(isTimeout ? 'text-destructive' : 'text-amber-500');
 	const badgeClass = $derived(
 		isTimeout
 			? 'border-destructive/40 bg-destructive/10 text-destructive'
@@ -36,26 +34,18 @@
 <AlertDialog.Root onOpenChange={handleOpenChange} {open}>
 	<AlertDialog.Content>
 		<AlertDialog.Header>
-			<AlertDialog.Title class="flex items-center gap-2">
-				{#if isTimeout}
-					<TimerOff class={`h-5 w-5 ${iconClass}`} />
-				{:else}
-					<AlertTriangle class={`h-5 w-5 ${iconClass}`} />
-				{/if}
-
-				{title}
-			</AlertDialog.Title>
+			<AlertDialog.Title>{title}</AlertDialog.Title>
 
 			<AlertDialog.Description>
 				{description}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 
-		<div class={`rounded-lg border px-4 py-3 text-sm ${badgeClass}`}>
+		<div class={`rounded-lg border px-4 py-3 text-body-sm ${badgeClass}`}>
 			<p class="font-medium">{message}</p>
 
 			{#if contextInfo}
-				<div class="mt-2 space-y-1 text-xs opacity-80">
+				<div class="mt-2 space-y-1 text-caption opacity-80">
 					<p>
 						<span class="font-medium">Prompt tokens:</span>
 

@@ -1,28 +1,13 @@
-export enum ModelModality {
-	AUDIO = 'AUDIO',
-	TEXT = 'TEXT',
-	VIDEO = 'VIDEO',
-	VISION = 'VISION'
-}
+export { ModelCapability, ModelDraftSidecar, ModelModality } from '@ggml-org/llama-ui/models';
 
-export enum ModelCapability {
-	REASONING = 'reasoning',
-	TOOL_USE = 'tools'
-}
-
-/**
- * Speculative-decoding draft sidecars (server spec-type draft-*).
- * Filenames use the lowercase token, e.g. `mtp-<name>.gguf` or `-mtp` suffix.
- */
-export enum ModelDraftSidecar {
-	/** DFlash block-diffusion draft (spec-type draft-dflash). */
-	DFLASH = 'dflash',
-	/** DSpark block-diffusion draft (spec-type draft-dspark). */
-	DSPARK = 'dspark',
-	/** EAGLE-3 speculative draft (spec-type draft-eagle3). */
-	EAGLE3 = 'eagle3',
-	/** Multi-token-prediction draft head (spec-type draft-mtp). */
-	MTP = 'mtp'
+/** How the model selector names a model. */
+export enum ModelNameStyle {
+	/** Organization, quantization and draft badges, tags and aliases too. */
+	DETAILED = 'detailed',
+	/** The full identifier, as llama-server lists it. */
+	RAW = 'raw',
+	/** The model's name, its parameters, quantization and drafts in the list. */
+	SHORT = 'short'
 }
 
 /**

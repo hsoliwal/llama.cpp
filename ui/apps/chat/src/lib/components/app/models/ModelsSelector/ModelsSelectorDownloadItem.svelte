@@ -1,7 +1,7 @@
 <script lang="ts">
-	import ModelDownloadProgressBar from '../ModelDownloadProgressBar.svelte';
 	import ModelDraftSubline from '../ModelDraftSubline.svelte';
 	import ModelOrgAvatar from '../ModelOrgAvatar.svelte';
+	import { ModelDownloadProgressBar } from '@ggml-org/llama-ui/models';
 	import { Info, Loader2, Pause, Play, X } from '@lucide/svelte';
 	import { ActionIcon, ModelId } from '#lib/components/app/index.ts';
 	import { ModelRowDownloadState } from '#lib/enums/index.ts';
@@ -34,13 +34,12 @@
 
 	let actionText = $derived(entry.isPaused ? 'Resume downloading' : 'Pause downloading');
 
-	// the base model org resolves lazily via HF when unknown
-	let orgName = $derived(ModelsService.parseModelId(entry.repoWithTag).orgName);
+	// Progress replaces the entry, but only a new model needs another avatar lookup.
+	let repoWithTag = $derived(entry.repoWithTag);
+	let orgName = $derived(ModelsService.parseModelId(repoWithTag).orgName);
 	let fetchedBaseModelOrg = $state<string | null>(null);
 
 	$effect(() => {
-		const repoWithTag = entry.repoWithTag;
-
 		fetchedBaseModelOrg = null;
 
 		// avatars hidden with the Hub metadata setting off: no lookups at all
@@ -66,14 +65,14 @@
      files). The status slot is always there, the affordances fade in on hover,
      so the list never reflows. The repo's on-disk sidecars hang off the item as
      compact sub-lines instead of rows of their own. -->
-<div class="group relative rounded-sm transition-colors hover:bg-accent/50">
+<div class="group relative rounded-sm hover:bg-accent/50">
 	<div
-		class="flex items-center gap-2 p-2 text-left text-sm max-md:gap-2.5 max-md:px-2.5 max-md:py-2.5"
+		class="flex items-center gap-2 p-2 text-left text-body-sm max-md:gap-2.5 max-md:px-2.5 max-md:py-2.5"
 	>
 		<button
 			aria-label="Manage model"
 			class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-			onclick={() => uiStore.openModelDetails(entry.repoWithTag)}
+			onclick={() => uiStore.openModelDetails(repoWithTag)}
 			type="button"
 		>
 			{#if orgName}
@@ -81,8 +80,8 @@
 					org={fetchedBaseModelOrg ?? orgName}
 					quantOrg={orgName}
 					quantPositionClass="-bottom-1 -right-1"
-					quantSize="h-3 w-3"
-					size="h-6 w-6"
+					quantSize="size-3"
+					size="size-6"
 				/>
 			{/if}
 
@@ -90,16 +89,16 @@
 				class="flex-1"
 				draftSidecars={pendingDrafts}
 				hideOrgName={!showOrgName}
-				modelId={entry.repoWithTag}
+				modelId={repoWithTag}
 				showRawTooltip
 			/>
 
 			{#if percent !== null}
-				<span class="ml-auto shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+				<span class="ml-auto shrink-0 font-mono text-caption tabular-nums text-muted-foreground">
 					{percent}%
 				</span>
 			{:else if entry.isPaused}
-				<span class="ml-auto shrink-0 text-xs text-muted-foreground">Paused</span>
+				<span class="ml-auto shrink-0 text-caption text-muted-foreground">Paused</span>
 			{/if}
 		</button>
 
@@ -107,41 +106,41 @@
 		     when paused; opacity only for the spinner, the spin owns the transform -->
 		<button
 			aria-label={actionText}
-			class="relative inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center"
-			onclick={() => void modelsStore.status.toggleDownload(entry.repoWithTag)}
+			class="relative inline-flex size-5 shrink-0 cursor-pointer items-center justify-center"
+			onclick={() => void modelsStore.status.toggleDownload(repoWithTag)}
 			type="button"
 		>
 			{#if entry.isPaused}
 				<Play
-					class="absolute h-4 w-4 scale-75 opacity-0 transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:scale-100 group-hover:opacity-100 [@media(pointer:coarse)]:scale-100 [@media(pointer:coarse)]:opacity-100"
+					class="absolute size-icon-md scale-75 opacity-0 transition-[opacity,transform] duration-150 ease-out-quint group-hover:scale-100 group-hover:opacity-100 [@media(pointer:coarse)]:scale-100 [@media(pointer:coarse)]:opacity-100"
 				/>
 			{:else}
 				<Loader2
-					class="absolute h-4 w-4 animate-spin text-muted-foreground transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:opacity-0 [@media(pointer:coarse)]:hidden"
+					class="absolute size-icon-md animate-spin text-muted-foreground transition-opacity duration-150 ease-out-quint group-hover:opacity-0 [@media(pointer:coarse)]:hidden"
 				/>
 
 				<Pause
-					class="absolute h-4 w-4 opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
+					class="absolute size-icon-md opacity-0 transition-opacity duration-150 ease-out-quint group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
 				/>
 			{/if}
 		</button>
 
 		<!-- the row actions keep the sizing and reveal of the other selector rows -->
 		<ActionIcon
-			class="pointer-events-none h-5 w-5 shrink-0 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-foreground [@media(pointer:coarse)]:pointer-events-auto [@media(pointer:coarse)]:opacity-100"
+			class="pointer-events-none size-icon-lg shrink-0 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-foreground [@media(pointer:coarse)]:pointer-events-auto [@media(pointer:coarse)]:opacity-100"
 			icon={Info}
-			iconSize="h-4 w-4"
-			onclick={() => uiStore.openModelDetails(entry.repoWithTag)}
+			iconSize="size-icon-md"
+			onclick={() => uiStore.openModelDetails(repoWithTag)}
 			tooltip="Manage model"
 			tooltipAsTitle
 		/>
 
 		<ActionIcon
 			ariaLabel="Cancel downloading"
-			class="pointer-events-none h-5 w-5 shrink-0 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-destructive [@media(pointer:coarse)]:pointer-events-auto [@media(pointer:coarse)]:opacity-100"
+			class="pointer-events-none size-icon-lg shrink-0 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-destructive [@media(pointer:coarse)]:pointer-events-auto [@media(pointer:coarse)]:opacity-100"
 			icon={X}
-			iconSize="h-4 w-4"
-			onclick={() => onRequestCancel?.(entry.repoWithTag)}
+			iconSize="size-icon-md"
+			onclick={() => onRequestCancel?.(repoWithTag)}
 		/>
 	</div>
 

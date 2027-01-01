@@ -8,6 +8,18 @@ import {
 	SHORT_DURATION_THRESHOLD
 } from '#lib/constants/index.ts';
 
+export { formatParameters } from '@ggml-org/llama-ui/models';
+
+/**
+ * A speed in tokens per second. A run generating text is read to its decimal; reading a prompt runs
+ * orders faster, where a decimal is one more digit of noise. The unit is the caller's (STATS_UNITS).
+ */
+export function formatTokensPerSecond(tokensPerSecond: number): string {
+	return tokensPerSecond >= 100
+		? Math.round(tokensPerSecond).toLocaleString()
+		: tokensPerSecond.toFixed(1);
+}
+
 /**
  * Formats file size in bytes to human readable format
  * Supports Bytes, KB, MB, and GB
@@ -27,52 +39,18 @@ export function formatFileSize(bytes: number | unknown): string {
 	return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 }
 
-/**
- * Format parameter count to human-readable format (B, M, K)
- *
- * Billions keep one decimal for hub counts (`15.2B`) and none for whole
- * values (id-parsed counts are integers anyway, e.g. `8B`).
- *
- * @param params - Parameter count
- * @returns Human-readable parameter count
- */
-export function formatParameters(params: number | unknown): string {
-	if (typeof params !== 'number') return 'Unknown';
-
-	if (params >= 1e9) {
-		const billions = params / 1e9;
-
-		return `${Number.isInteger(billions) ? billions : billions.toFixed(1)}B`;
-	}
-
-	if (params >= 1e6) {
-		return `${(params / 1e6).toFixed(2)}M`;
-	}
-
-	if (params >= 1e3) {
-		return `${(params / 1e3).toFixed(2)}K`;
-	}
-
-	return params.toString();
-}
-
-/** Separator between the context values shown for one model, e.g. `8192 / 4096`. */
-const CONTEXT_VALUE_SEPARATOR = ' / ';
 /** Unit the context values are shown in. */
 const CONTEXT_UNIT = 'tokens';
+/** Precedes a context the server may still reduce when it loads the model. */
+const UPPER_BOUND_PREFIX = 'up to ';
 /** Shown where a value is unknown. */
 const UNKNOWN_VALUE = '-';
 
-/**
- * Context window of a model: `configured / supported tokens`, or whichever is known.
- * Equal values collapse to one, `131 072 tokens` instead of `131 072 / 131 072 tokens`.
- */
-export function formatContextLength(values: number[]): string {
-	const unique = [...new Set(values)];
+/** Context window of a model, `131 072 tokens`, or `up to 131 072 tokens` for an upper bound. */
+export function formatContextLength(value: number | null, isUpperBound = false): string {
+	if (value === null) return UNKNOWN_VALUE;
 
-	return unique.length
-		? `${unique.map((value) => formatNumber(value)).join(CONTEXT_VALUE_SEPARATOR)} ${CONTEXT_UNIT}`
-		: UNKNOWN_VALUE;
+	return `${isUpperBound ? UPPER_BOUND_PREFIX : ''}${formatNumber(value)} ${CONTEXT_UNIT}`;
 }
 
 /**
@@ -201,6 +179,18 @@ export function formatPerformanceTime(ms: number): string {
 	}
 
 	return parts.join(' ');
+}
+
+/**
+ * A running time that ticks once a second: whole seconds under a minute, so
+ * the label does not flicker every tick, then as formatPerformanceTime.
+ */
+export function formatElapsedTime(ms: number): string {
+	const elapsedMs = Math.max(0, ms);
+
+	return elapsedMs < SECONDS_PER_MINUTE * MS_PER_SECOND
+		? `${Math.floor(elapsedMs / MS_PER_SECOND)}s`
+		: formatPerformanceTime(elapsedMs);
 }
 
 /**

@@ -1,23 +1,35 @@
 <script lang="ts">
 	import ModelLoadHighlight from '../ModelLoadHighlight.svelte';
-	import { ChevronDown, Loader2 } from '@lucide/svelte';
+	import { buttonVariants } from '@ggml-org/llama-ui/ui/button';
+	import * as DropdownMenu from '@ggml-org/llama-ui/ui/dropdown-menu';
+	import * as Tooltip from '@ggml-org/llama-ui/ui/tooltip';
 	import {
 		DropdownMenuSearchable,
 		ModelId,
 		ModelsSelectorList,
-		ModelsSelectorOption,
-		ModelsSelectorTriggerIcon
+		ModelsSelectorOption
 	} from '#lib/components/app/index.ts';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
-	import { MODEL_ICON } from '#lib/constants/index.ts';
+	import {
+		CHAT_FORM_CONTROL_TEXT_CLASS,
+		CHAT_FORM_PANEL_GAP_PX,
+		MODEL_ICON,
+		MODEL_TRIGGER_CLEAR_CLASS,
+		MODEL_TRIGGER_CONTENT_CLASS,
+		MODEL_TRIGGER_PADDING_CLASS
+	} from '#lib/constants/index.ts';
 	import { KeyboardKey, ServerModelStatus } from '#lib/enums/index.ts';
 	import type { UseModelsSelectorReturn } from '#lib/hooks/use-models-selector.svelte.ts';
 	import { ModelsService } from '#lib/services/models.service.ts';
 	import { modelsStore, uiStore } from '#lib/stores/index.ts';
-	import type { ModelOption, ModelSidecarBadge } from '#lib/types/models.js';
+	import type { ModelOption, ModelRowDress, ModelSidecarBadge } from '#lib/types/models.js';
 	import type { ModelItem } from '#lib/utils/index.ts';
-	import { modelLoadFraction, repoOf } from '#lib/utils/index.ts';
+	import {
+		chatFormCardAnchor,
+		isDefaultOrgModel,
+		modelLoadFraction,
+		repoOf,
+		sideOffsetToChatFormBottom
+	} from '#lib/utils/index.ts';
 
 	interface Props {
 		/** The selector state this shell renders; the owner derives it once. */
@@ -29,10 +41,14 @@
 		/** Bind the menu's open state, so the owner sees the close too. */
 		open?: boolean;
 		showOrgName?: boolean;
+		/** Draft badges on the trigger's model; the list keeps them regardless. */
+		showTriggerBadges?: boolean;
 		onHighlight?: (id: string | null) => void;
 		onManageModels?: () => void;
 		onModelKeyAction?: (modelId: string, unload: boolean) => void;
 		onSearchKeyDown?: (event: KeyboardEvent) => void;
+		/** The trigger's look: clear under the chat form, a secondary button beside a message. */
+		triggerVariant?: 'ghost' | 'secondary';
 	}
 
 	let {
@@ -45,10 +61,34 @@
 		onModelKeyAction,
 		onSearchKeyDown,
 		open = $bindable(false),
-		showOrgName = true
+		showOrgName = false,
+		showTriggerBadges = false,
+		triggerVariant = 'ghost'
 	}: Props = $props();
 
+	// clear means no fill and no blur at rest, so it shows the colour behind it
+	const triggerClass = $derived(
+		buttonVariants({
+			class: [
+				CHAT_FORM_CONTROL_TEXT_CLASS,
+				MODEL_TRIGGER_PADDING_CLASS,
+				triggerVariant === 'ghost' ? MODEL_TRIGGER_CLEAR_CLASS : undefined
+			],
+			size: 'xs',
+			variant: triggerVariant
+		})
+	);
+
+	let triggerRef = $state<HTMLElement | null>(null);
+	// under the chat form the menu opens upward, its bottom edge level with the form's
+	const formOffset = $derived(open ? sideOffsetToChatFormBottom(triggerRef) : undefined);
+	// inside the form's card it opens clear of the card, under it or above it
+	const cardAnchor = $derived(open ? chatFormCardAnchor(triggerRef) : null);
+
 	const selectedOption = $derived(ms.getDisplayOption());
+	const empty = $derived(
+		ms.isEmpty && !modelsStore.status.getDownloadEntries().some((entry) => !entry.isPaused)
+	);
 	const triggerModel = $derived(selectedOption?.model ?? null);
 
 	let triggerStatus = $derived(
@@ -97,40 +137,38 @@
 </script>
 
 {#snippet selectorTriggerInner()}
-	<ModelsSelectorTriggerIcon class="mr-0.375 size-3.5 shrink-0" option={selectedOption} />
-
-	<span class="flex min-w-0 items-center gap-0.5">
+	<span class="{MODEL_TRIGGER_CONTENT_CLASS} flex min-w-0 items-center gap-0.5">
 		{#if selectedOption}
 			<ModelId
 				class="min-w-0 overflow-hidden"
-				hideOrgName={!showOrgName}
-				hideQuantization
+				draftSidecars={showTriggerBadges ? selectedOption.draftSidecars : []}
+				hideOrgName={!showOrgName || isDefaultOrgModel(selectedOption.model)}
+				hideQuantization={!showTriggerBadges}
+				hideTags
 				modelId={selectedOption.model}
+				showDraftQuant
 			/>
 		{:else}
 			<span class="min-w-0 font-medium">Select model</span>
 		{/if}
 	</span>
 
-	{#if ms.updating || ms.isLoadingModel || triggerLoading}
-		<Loader2 class="h-3 w-3.5 shrink-0 animate-spin" />
-	{:else}
-		<ChevronDown class="h-3 w-3.5 shrink-0" />
-	{/if}
+	<!-- just the model's name: the chat form shows its loading spinner where the context gauge sits -->
 
 	{#if triggerLoading}
 		<ModelLoadHighlight percent={triggerLoadPercent} />
 	{/if}
 {/snippet}
 
-{#snippet modelOption(item: ModelItem, hideOrgName: boolean)}
+{#snippet modelOption(item: ModelItem, dress: ModelRowDress)}
 	{@const { option } = item}
 	{@const isSelected = currentModel === option.model || ms.activeId === option.id}
 	{@const isHighlighted = option.id === highlightedId}
 	{@const isFav = ms.isFavorite(option.model)}
 
 	<ModelsSelectorOption
-		{hideOrgName}
+		baseOrgAvatar={dress.baseOrgAvatar}
+		hideOrgName={dress.hideOrgName}
 		{isFav}
 		{isHighlighted}
 		{isSelected}
@@ -143,20 +181,24 @@
 		onMouseEnter={() => onHighlight?.(option.id)}
 		onSelect={ms.handleSelect}
 		{option}
+		standalone={dress.standalone ?? false}
 	/>
 {/snippet}
 
 <DropdownMenu.Root bind:open onOpenChange={ms.handleOpenChange}>
-	<Tooltip.Root>
+	<!-- focus coming back from the menu after a pick shows no tooltip; a keyboard's still does -->
+	<Tooltip.Root ignoreNonKeyboardFocus>
 		<Tooltip.Trigger>
 			<!-- prevent another nested button element -->
 			{#snippet child({ props })}
 				<DropdownMenu.Trigger
 					{...props}
+					bind:ref={triggerRef}
 					class={[
-						`relative inline-grid cursor-pointer grid-cols-[1fr_auto_1fr] items-center gap-1 rounded-sm bg-background px-1.5 py-1 text-xs shadow-sm transition hover:bg-muted-foreground/20 max-md:h-8 max-md:px-2.25 max-md:py-1.25 max-md:text-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-muted-foreground/15 dark:text-secondary-foreground`,
+						triggerClass,
+						'relative max-md:h-8 max-md:px-2.25 max-md:text-body-sm',
 						!ms.isCurrentModelInCache
-							? 'bg-red-400/10 !text-red-400 hover:bg-red-400/20 hover:text-red-400'
+							? 'border-line-danger-soft bg-surface-danger !text-fg-danger hover:bg-surface-danger/80'
 							: 'text-foreground',
 						open && 'text-foreground',
 						'max-w-[min(calc(100vw-4rem) md:max-w-[min(calc(100cqw-9rem),25rem)]'
@@ -178,7 +220,8 @@
 	<!-- the details drawer opens over the menu: the menu stays open under its backdrop -->
 	<DropdownMenu.Content
 		align="end"
-		class="w-full md:min-w-80 md:w-md max-w-[calc(100vw-2rem)] p-0! max-h-[min(40rem,calc(var(--bits-dropdown-menu-content-available-height)-1rem))]"
+		class="flex w-full flex-col overflow-hidden md:min-w-80 md:w-md max-w-[calc(100vw-2rem)] p-0! max-h-[min(40rem,calc(var(--bits-dropdown-menu-content-available-height)-1rem))]"
+		customAnchor={cardAnchor}
 		data-under-details={uiStore.isModelDetailsOpen || undefined}
 		onCloseAutoFocus={(event) => {
 			// bits-ui re-mounts the focus scope when the drawer opens or closes, so this runs with the menu still open; trigger focus would show its tooltip
@@ -191,41 +234,47 @@
 			if (uiStore.isModelDetailsOpen) event.preventDefault();
 		}}
 		onOpenAutoFocus={(event) => event.preventDefault()}
+		side={formOffset === undefined ? undefined : 'top'}
+		sideOffset={cardAnchor ? CHAT_FORM_PANEL_GAP_PX : formOffset}
 	>
 		<DropdownMenuSearchable
 			emptyMessage={ms.emptyMessage}
-			isEmpty={ms.isEmpty && ms.isCurrentModelInCache}
+			footer={uiStore.isModelsManagerShown ? pickerFooter : undefined}
+			isEmpty={empty && ms.isCurrentModelInCache}
 			onSearchChange={(v) => ms.setSearchTerm(v)}
 			{onSearchKeyDown}
 			placeholder="Search models..."
+			scrollport
 			searchClass="bg-transparent"
 			searchValue={ms.searchTerm}
 		>
-			<!-- Option list; the search header sticks to the top and the actions
-		     footer to the bottom of the content scrollport. -->
+			<!-- Option list; the search header sticks to the top of the list's scrollport, and
+		     the footer stays under it. -->
 			{@render pickerContent('px-1.5')}
-
-			{#snippet footer()}
-				<DropdownMenu.Group class="px-2">
-					<DropdownMenu.Item class="gap-2" onSelect={handleManageModels}>
-						<MODEL_ICON class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-
-						Manage models
-					</DropdownMenu.Item>
-				</DropdownMenu.Group>
-			{/snippet}
 		</DropdownMenuSearchable>
 	</DropdownMenu.Content>
 </DropdownMenu.Root>
 
+<!-- the way into the full manager, which hides with the manager's other entry points -->
+{#snippet pickerFooter()}
+	<!-- the same inset and padding as the rows above, so the foot reads as part of the list -->
+	<DropdownMenu.Group class="px-1.5">
+		<DropdownMenu.Item class="gap-2 p-2" onSelect={handleManageModels}>
+			<MODEL_ICON class="size-icon-md shrink-0 text-muted-foreground" />
+
+			Manage models
+		</DropdownMenu.Item>
+	</DropdownMenu.Group>
+{/snippet}
+
 {#snippet pickerContent(listClass: string)}
 	<div class={['models-list', listClass]}>
-		{#if !ms.isCurrentModelInCache && currentModel}
+		{#if !ms.isCurrentModelInCache && currentModel && !modelsStore.status.isDownloadInProgress(currentModel)}
 			<!-- Show unavailable model as first option (disabled) -->
 			<button
 				aria-disabled="true"
 				aria-selected="true"
-				class="flex w-full cursor-not-allowed items-center bg-red-400/10 p-2 text-left text-sm text-red-400"
+				class="flex w-full cursor-not-allowed items-center bg-surface-danger p-2 text-left text-body-sm text-fg-danger"
 				disabled
 				role="option"
 				type="button"
@@ -237,12 +286,12 @@
 					modelId={currentModel}
 				/>
 
-				<span class="ml-2 text-xs whitespace-nowrap opacity-70">(not available)</span>
+				<span class="ml-2 text-caption whitespace-nowrap opacity-70">(not available)</span>
 			</button>
 		{/if}
 
-		{#if ms.isEmpty}
-			<p class="px-4 py-3 text-sm text-muted-foreground">{ms.emptyMessage}</p>
+		{#if empty}
+			<p class="px-4 py-3 text-body-sm text-muted-foreground">{ms.emptyMessage}</p>
 		{/if}
 
 		<ModelsSelectorList
@@ -253,7 +302,6 @@
 			loaded={ms.loadedItems}
 			onSelect={ms.handleSelect}
 			renderOption={modelOption}
-			sectionHeaderClass="[&:not(:first-child)]:mt-1 mb-1 px-2 py-2 text-[13px] font-semibold text-foreground/80 select-none"
 			{showOrgName}
 		/>
 	</div>
